@@ -2,7 +2,7 @@
 
 Examples:
     python -m kidney_detection generate
-    python -m kidney_detection train --epochs 12
+    python -m kidney_detection train --epochs 12 --seed 5
     python -m kidney_detection evaluate
     python -m kidney_detection predict --sample-class Stone
     python -m kidney_detection predict --image samples/stone.png
@@ -49,13 +49,17 @@ def cmd_generate(args):
 def cmd_train(args):
     X, y = _load_or_generate(args.data)
     X_train, y_train, X_test, y_test = train_test_split(X, y)
-    rng = np.random.default_rng(3)
+    # Without --seed, keep the original seeds (augment 3, weights 0, shuffle 1).
+    seeds = (3, 0, 1) if args.seed is None else (args.seed,) * 3
+    augment_seed, model_seed, shuffle_seed = seeds
+    rng = np.random.default_rng(augment_seed)
     Xtr = prepare_batch(X_train, INPUT_SIZE, rng=rng)  # with augmentation
     Xte = prepare_batch(X_test, INPUT_SIZE)
-    model = SimpleCNN(n_classes=len(CLASSES))
+    model = SimpleCNN(n_classes=len(CLASSES), seed=model_seed)
     print(f"Training on {len(y_train)} images, validating on {len(y_test)}")
     history = model.fit(Xtr, y_train, epochs=args.epochs, lr=args.lr,
-                        X_val=Xte, y_val=y_test, verbose=True)
+                        seed=shuffle_seed, X_val=Xte, y_val=y_test,
+                        verbose=True)
     model.save(args.out)
     train_acc = (model.predict(Xtr) == y_train).mean()
     print(f"Final train accuracy: {train_acc:.3f}")
@@ -104,6 +108,13 @@ def cmd_predict(args):
           "not for diagnosis.")
 
 
+def seed(text):
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("seed must be 0 or higher")
+    return value
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="kidney_detection")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -118,6 +129,8 @@ def main(argv=None):
     p.add_argument("--data", default=DATA_PATH)
     p.add_argument("--epochs", type=int, default=12)
     p.add_argument("--lr", type=float, default=0.001)
+    p.add_argument("--seed", type=seed, default=None,
+                   help="seed for weights, augmentation and batch order")
     p.add_argument("--out", default=MODEL_PATH)
     p.set_defaults(func=cmd_train)
 
@@ -141,3 +154,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     main()
+
